@@ -1,7 +1,7 @@
 use genco::lang::dart;
 use genco::quote;
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
-use uniffi_bindgen::interface::{Argument, AsType, Callable, FfiType, Object, ObjectImpl, Type};
+use uniffi_bindgen::interface::{Argument, AsType, Callable, FfiType, Object, Type};
 use uniffi_bindgen::ComponentInterface;
 
 // use super::render::{AsRenderable, Renderable};
@@ -117,7 +117,7 @@ impl DartCodeOracle {
                 FfiType::Float64 => quote!(double),
                 FfiType::RustBuffer(_) => quote!(RustBuffer),
                 FfiType::ForeignBytes => quote!(ForeignBytes),
-                FfiType::Handle => quote!(Pointer<Void>),
+                FfiType::Handle => quote!(int),
                 FfiType::Callback(name) => quote!($(Self::ffi_callback_name(name))),
                 FfiType::Reference(inner) => quote!($(Self::ffi_type_label_by_reference(inner))),
                 _ => panic!("Unimplemented FfiType: {ret_type:?}"), // Fallback implementation
@@ -142,7 +142,7 @@ impl DartCodeOracle {
                 FfiType::Float64 => quote!(Double),
                 FfiType::RustBuffer(_) => quote!(RustBuffer),
                 FfiType::ForeignBytes => quote!(ForeignBytes),
-                FfiType::Handle => quote!(Pointer<Void>),
+                FfiType::Handle => quote!(Uint64),
                 FfiType::Callback(name) => quote!($(Self::ffi_callback_name(name))),
                 FfiType::Reference(inner) => quote!($(Self::ffi_type_label_by_reference(inner))),
                 _ => panic!("Unimplemented FfiType: {ret_type:?}"), // Fallback implementation
@@ -165,6 +165,7 @@ impl DartCodeOracle {
             FfiType::Float32 => quote!(Float),
             FfiType::Float64 => quote!(Double),
             FfiType::RustBuffer(_) => quote!(RustBuffer),
+            FfiType::Handle => quote!(Pointer<Uint64>),
             FfiType::Callback(name) => quote!(Pointer<$(Self::ffi_callback_name(name))>),
             FfiType::Struct(name) => quote!(Pointer<$(Self::ffi_struct_name(name))>),
             _ => quote!(Pointer<Void>), // Fallback implementation
@@ -436,14 +437,7 @@ impl DartCodeOracle {
                     status.code = CALL_SUCCESS;
                 )
             }
-            Type::CallbackInterface { .. } => {
-                let lowered = ret_type.as_codetype().ffi_converter_name();
-                quote!(
-                    final result = obj.$method_name($(for arg in &args => $arg,));
-                    outReturn.value = $lowered.lower(result).address;
-                )
-            }
-            Type::Object { .. } => {
+            Type::Object { .. } | Type::CallbackInterface { .. } => {
                 let lowered = ret_type.as_codetype().ffi_converter_name();
                 quote!(
                     final result = obj.$method_name($(for arg in &args => $arg,));
@@ -503,9 +497,6 @@ impl DartCodeOracle {
         // Use index-based variable names to avoid conflicts
         if let Type::Boolean = arg_type {
             quote!(final bool_arg$(arg_idx) = $arg_name == 1;)
-        } else if let Type::CallbackInterface { .. } = arg_type {
-            let converter = arg_type.as_codetype().ffi_converter_name();
-            quote!(final arg$(arg_idx) = $converter.lift(Pointer<Void>.fromAddress($arg_name));)
         } else if let Type::Bytes = arg_type {
             quote!(final arg$(arg_idx) = FfiConverterUint8List.lift($arg_name);)
         } else if let Type::String = arg_type {
@@ -539,14 +530,9 @@ impl DartCodeOracle {
         }
     }
 
-    /// Lower argument with special handling for callback traits
+    /// Lower arguments, including callback values, to their UniFFI wire types.
     pub fn lower_arg_with_callback_handling(arg: &Argument) -> dart::Tokens {
-        let base_lower = Self::type_lower_fn(&arg.as_type(), quote!($(Self::var_name(arg.name()))));
-        match arg.as_type() {
-            Type::Object { imp: ObjectImpl::CallbackTrait, .. } => base_lower,
-            Type::CallbackInterface { .. } => quote!($base_lower.address),
-            _ => base_lower,
-        }
+        Self::type_lower_fn(&arg.as_type(), quote!($(Self::var_name(arg.name()))))
     }
 
     pub fn object_interface_name(_ci: &ComponentInterface, obj: &Object) -> String {
