@@ -393,7 +393,7 @@ impl DartCodeOracle {
     ) -> dart::Tokens {
         let result = super::unsigned::normalize(ret_type, quote!(result));
         match ret_type {
-            Type::Custom { builtin, .. } if super::unsigned::accepts_u64(builtin) => {
+            Type::Custom { builtin, .. } => {
                 Self::callback_return_handling(builtin, method_name, args)
             }
             Type::Boolean => {
