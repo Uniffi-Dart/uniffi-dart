@@ -529,3 +529,23 @@ pub trait AsyncObjectFactory: Send + Sync {
 pub async fn make_using_foreign_factory(factory: Arc<dyn AsyncObjectFactory>) -> Arc<Megaphone> {
     factory.make().await
 }
+
+#[uniffi::export(with_foreign)]
+#[async_trait::async_trait]
+pub trait AsyncNameCallback: Send + Sync {
+    #[allow(clippy::too_many_arguments)]
+    async fn sum(
+        &self,
+        state: i32,
+        handle: i32,
+        callback: i32,
+        obj: i32,
+        result: i32,
+        out_return: i32,
+        uniffi_handle: i32,
+    ) -> i32;
+}
+#[uniffi::export]
+pub async fn check_async_callback_names(callback: Arc<dyn AsyncNameCallback>) -> i32 {
+    callback.sum(1, 2, 3, 4, 5, 6, 7).await
+}
