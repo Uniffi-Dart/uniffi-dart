@@ -89,7 +89,7 @@ void main() {
         } catch (e) {
           expect(
             e.toString(),
-            'FlatInnerExceptionErrorException(FlatInner.caseA)',
+            'FlatInnerExceptionErrorException(inner)',
           );
         }
       });
@@ -101,7 +101,7 @@ void main() {
         } catch (e) {
           expect(
             e.toString(),
-            'FlatInnerExceptionErrorException(FlatInner.caseB)',
+            'FlatInnerExceptionErrorException(NonUniffiTypeValue: value)',
           );
         }
       });
