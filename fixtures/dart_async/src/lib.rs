@@ -1,3 +1,10 @@
+// uniffi_macros names its own vtable parameters without hygiene, so a callback
+// parameter named `uniffi_handle` duplicates one
+// (https://github.com/mozilla/uniffi-rs/issues/3094). The name stays because
+// the callback naming regression needs it.
+// `unknown_lints`: `duplicate_parameter_names` does not exist before Rust 1.102.
+#![allow(unknown_lints, duplicate_parameter_names)]
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
