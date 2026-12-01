@@ -206,7 +206,14 @@ void main() {
     test('flat errors', () {
       final obj = Object();
 
-      expect(() => obj.doStuff(times: 0), throwsA(FlatException.invalidInput));
+      expect(
+        () => obj.doStuff(times: 0),
+        throwsA(
+          isA<InvalidInputFlatException>()
+              .having((e) => e.message, 'message', 'Invalid input')
+              .having((e) => e.toString(), 'toString()', 'Invalid input'),
+        ),
+      );
       expect(() => obj.doStuff(times: 1), returnsNormally);
       obj.dispose();
     });

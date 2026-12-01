@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use genco::prelude::*;
 use heck::ToLowerCamelCase;
 use uniffi_bindgen::interface::{AsType, Enum, Field};
@@ -53,11 +55,146 @@ impl Renderable for EnumCodeType {
     }
 }
 
+/// Names of every type that emits a top-level Dart class. A variant's Dart
+/// class is named `{Variant}{Enum}`, which can collide with one of these (e.g.
+/// enum `Condition` variant `Field` -> `FieldCondition`, clashing with a record
+/// `FieldCondition`). (Custom types lower to a typedef/converter, not a class
+/// of that name, so they are deliberately excluded.)
+fn reserved_type_names(type_helper: &dyn TypeHelperRenderer) -> HashSet<String> {
+    let ci = type_helper.get_ci();
+    ci.record_definitions()
+        .iter()
+        .map(|d| DartCodeOracle::class_name(d.name()))
+        .chain(ci.enum_definitions().iter().map(|d| DartCodeOracle::class_name(d.name())))
+        .chain(ci.object_definitions().iter().map(|d| DartCodeOracle::class_name(d.name())))
+        .chain(
+            ci.callback_interface_definitions()
+                .iter()
+                .map(|d| DartCodeOracle::class_name(d.name())),
+        )
+        .collect()
+}
+
+/// Name a variant's Dart class `{Variant}{Enum}`, suffixing on collision so it
+/// doesn't clash with a same-named top-level type (a duplicate declaration).
+/// Used both where the class is defined and where the FfiConverter's `read`
+/// dispatches to it, so the two stay in sync.
+fn variant_class_name(
+    reserved_type_names: &HashSet<String>,
+    dart_cls_name: &str,
+    variant_name: &str,
+) -> String {
+    let base = format!("{}{}", DartCodeOracle::class_name(variant_name), dart_cls_name);
+    if !reserved_type_names.contains(&base) {
+        return base;
+    }
+    // Loop rather than suffix once: a type literally named `{base}Variant`
+    // would otherwise reintroduce the very duplicate this guards against.
+    let mut candidate = format!("{base}Variant");
+    let mut n = 2;
+    while reserved_type_names.contains(&candidate) {
+        candidate = format!("{base}Variant{n}");
+        n += 1;
+    }
+    candidate
+}
+
+fn generate_error_handler(dart_cls_name: &str, ffi_converter_name: &str) -> dart::Tokens {
+    let error_handler_name = format!("{dart_cls_name}ErrorHandler");
+    let instance_name = dart_cls_name.to_lower_camel_case();
+    quote! {
+        class $(&error_handler_name) extends UniffiRustCallStatusErrorHandler {
+            @override
+            Exception lift(RustBuffer errorBuf) {
+                return $ffi_converter_name.lift(errorBuf);
+            }
+        }
+
+        final $(&error_handler_name) $(instance_name)ErrorHandler = $(&error_handler_name)();
+    }
+}
+
+/// A flat error crosses the FFI as its variant index followed by the Rust
+/// `Display` string, so each variant becomes an exception class carrying that
+/// string as `message`. Lowering writes only the index, as Rust never lifts the
+/// message (same as the Kotlin and Swift bindings).
+fn generate_flat_error(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::Tokens {
+    let dart_cls_name = &DartCodeOracle::class_name(obj.name());
+    let ffi_converter_name = &obj.as_codetype().ffi_converter_name();
+    let reserved_type_names = reserved_type_names(type_helper);
+    let variants: Vec<(usize, String)> = obj
+        .variants()
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (i + 1, variant_class_name(&reserved_type_names, dart_cls_name, v.name())))
+        .collect();
+    let error_handler_class = generate_error_handler(dart_cls_name, ffi_converter_name);
+
+    quote! {
+        abstract class $dart_cls_name implements Exception {
+            final String message;
+
+            $dart_cls_name(this.message);
+
+            @override
+            String toString() => message;
+        }
+
+        $(for (_, variant_cls_name) in &variants =>
+        class $variant_cls_name extends $dart_cls_name {
+            $variant_cls_name(String message) : super(message);
+        }
+        )
+
+        class $ffi_converter_name {
+            static LiftRetVal<$dart_cls_name> read( Uint8List buf) {
+                final index = buf.buffer.asByteData(buf.offsetInBytes).getInt32(0);
+                final message = FfiConverterString.read(Uint8List.view(buf.buffer, buf.offsetInBytes + 4));
+                switch(index) {
+                    $(for (index, variant_cls_name) in &variants =>
+                    case $(*index):
+                        return LiftRetVal<$dart_cls_name>($variant_cls_name(message.value), 4 + message.bytesRead);
+                    )
+                    default:
+                        throw UniffiInternalError(UniffiInternalError.unexpectedEnumCase, "Unable to determine enum variant");
+                }
+            }
+
+            static $dart_cls_name lift( RustBuffer buffer) {
+                return $ffi_converter_name.read(buffer.asUint8List()).value;
+            }
+
+            static RustBuffer lower( $dart_cls_name value) {
+                final buf = Uint8List(allocationSize(value));
+                write(value, buf);
+                return toRustBuffer(buf);
+            }
+
+            static int allocationSize($dart_cls_name _value) {
+                return 4;
+            }
+
+            static int write( $dart_cls_name value, Uint8List buf) {
+                final index = switch (value) {
+                    $(for (index, variant_cls_name) in &variants =>
+                    $variant_cls_name() => $(*index),
+                    )
+                    _ => throw UniffiInternalError(UniffiInternalError.unexpectedEnumCase, "Unable to determine enum variant"),
+                };
+                buf.buffer.asByteData(buf.offsetInBytes).setInt32(0, index);
+                return 4;
+            }
+        }
+
+        $error_handler_class
+    }
+}
+
 pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::Tokens {
     let dart_cls_name = &DartCodeOracle::class_name(obj.name());
     let ffi_converter_name = &obj.as_codetype().ffi_converter_name();
-    // Flat errors are return-only in UniFFI and cannot reliably be lifted
-    // back into Rust for trait calls. Keep their existing representation.
+    // Flat errors cannot be lifted back into Rust for trait calls. They carry
+    // the Display string Rust already sends instead (see `generate_flat_error`).
     let is_error = type_helper.get_ci().is_name_used_as_error(obj.name());
     let traits = obj.uniffi_trait_methods();
     let has_display = is_error && !obj.is_flat() && traits.display_fmt.is_some();
@@ -113,31 +250,11 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
             });
         }
     }
-    if obj.is_flat() {
-        let is_error_enum = type_helper.get_ci().is_name_used_as_error(obj.name());
-        let implements_exception =
-            if is_error_enum { quote!( implements Exception) } else { quote!() };
-
-        // For flat error enums, generate an error handler
-        let error_handler_class = if is_error_enum {
-            let error_handler_name = format!("{dart_cls_name}ErrorHandler");
-            let instance_name = dart_cls_name.to_lower_camel_case();
-            quote! {
-                class $(&error_handler_name) extends UniffiRustCallStatusErrorHandler {
-                    @override
-                    Exception lift(RustBuffer errorBuf) {
-                        return $ffi_converter_name.lift(errorBuf);
-                    }
-                }
-
-                final $(&error_handler_name) $(instance_name)ErrorHandler = $(&error_handler_name)();
-            }
-        } else {
-            quote!()
-        };
-
+    if obj.is_flat() && is_error {
+        generate_flat_error(obj, type_helper)
+    } else if obj.is_flat() {
         quote! {
-            enum $dart_cls_name $implements_exception {
+            enum $dart_cls_name {
                 $(for variant in obj.variants() =>
                 $(DartCodeOracle::enum_variant_name(variant.name())),)
                 ;
@@ -179,8 +296,6 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
                     return 4;
                 }
             }
-
-            $error_handler_class
         }
     } else {
         let mut variants = vec![];
@@ -205,46 +320,9 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
         fn field_ffi_converter_name(field: &Field) -> String {
             field.as_type().as_codetype().ffi_converter_name().replace("Error", "Exception")
         }
-        // A data-carrying variant's Dart class is named `{Variant}{Enum}`, which
-        // can collide with a real top-level type of the same name (e.g. enum
-        // `Condition` variant `Field` -> `FieldCondition`, clashing with a record
-        // `FieldCondition`). Collect the names of every type that emits a
-        // top-level Dart class so a colliding variant class can be disambiguated
-        // instead of emitted twice. (Custom types lower to a typedef/converter,
-        // not a class of that name, so they are deliberately excluded.)
-        let reserved_type_names: std::collections::HashSet<String> = {
-            let ci = type_helper.get_ci();
-            ci.record_definitions()
-                .iter()
-                .map(|d| DartCodeOracle::class_name(d.name()))
-                .chain(ci.enum_definitions().iter().map(|d| DartCodeOracle::class_name(d.name())))
-                .chain(ci.object_definitions().iter().map(|d| DartCodeOracle::class_name(d.name())))
-                .chain(
-                    ci.callback_interface_definitions()
-                        .iter()
-                        .map(|d| DartCodeOracle::class_name(d.name())),
-                )
-                .collect()
-        };
-
-        // Name a data-carrying variant's Dart class `{Variant}{Enum}`, suffixing
-        // on collision so it doesn't clash with a same-named top-level type (a
-        // duplicate declaration). Used both where the class is defined and where
-        // the FfiConverter's `read` dispatches to it, so the two stay in sync.
+        let reserved_type_names = reserved_type_names(type_helper);
         let variant_class_name = |variant_name: &str| -> String {
-            let base = format!("{}{}", DartCodeOracle::class_name(variant_name), dart_cls_name);
-            if !reserved_type_names.contains(&base) {
-                return base;
-            }
-            // Loop rather than suffix once: a type literally named `{base}Variant`
-            // would otherwise reintroduce the very duplicate this guards against.
-            let mut candidate = format!("{base}Variant");
-            let mut n = 2;
-            while reserved_type_names.contains(&candidate) {
-                candidate = format!("{base}Variant{n}");
-                n += 1;
-            }
-            candidate
+            variant_class_name(&reserved_type_names, dart_cls_name, variant_name)
         };
 
         for (index, variant_obj) in obj.variants().iter().enumerate() {
@@ -391,24 +469,11 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
             });
         }
 
-        let is_error_enum = type_helper.get_ci().is_name_used_as_error(obj.name());
-        let implements_exception =
-            if is_error_enum { quote!( implements Exception) } else { quote!() };
+        let implements_exception = if is_error { quote!( implements Exception) } else { quote!() };
 
         // For error enums, also generate an error handler
-        let error_handler_class = if is_error_enum {
-            let error_handler_name = format!("{dart_cls_name}ErrorHandler");
-            let instance_name = dart_cls_name.to_lower_camel_case();
-            quote! {
-                class $(&error_handler_name) extends UniffiRustCallStatusErrorHandler {
-                    @override
-                    Exception lift(RustBuffer errorBuf) {
-                        return $ffi_converter_name.lift(errorBuf);
-                    }
-                }
-
-                final $(&error_handler_name) $(instance_name)ErrorHandler = $(&error_handler_name)();
-            }
+        let error_handler_class = if is_error {
+            generate_error_handler(dart_cls_name, ffi_converter_name)
         } else {
             quote!()
         };
