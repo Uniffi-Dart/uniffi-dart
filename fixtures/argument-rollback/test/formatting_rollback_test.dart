@@ -24,4 +24,20 @@ void main() {
       expect(liveBytes(), before);
     });
   }
+  test('a failed formatter falls back after releasing its arguments', () {
+    final object = Tracked(payload: '', small: 0);
+    final error = HolderFormatException(object: object, small: 7);
+    expect(error.toString(), 'holder 7');
+    // The object is lowered before the out-of-range integer is rejected.
+    final failing = HolderFormatException(object: object, small: 256);
+    final references = object.references();
+    final before = liveBytes();
+    for (var i = 0; i < 50; i++) {
+      expect(failing.toString(), 'HolderFormatException(Tracked, 256)');
+      expect(failing.debugString(), 'HolderFormatException(Tracked, 256)');
+    }
+    expect(liveBytes(), before);
+    expect(object.references(), references);
+    object.dispose();
+  });
 }

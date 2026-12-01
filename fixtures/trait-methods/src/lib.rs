@@ -112,3 +112,56 @@ pub enum DebugFieldError {
 pub fn fail_with_debug_fields() -> Result<(), DebugFieldError> {
     Err(DebugFieldError::Detail { debug_string: "first".into(), debug_string1: "second".into() })
 }
+
+#[derive(Debug, uniffi::Object)]
+pub struct Token;
+
+#[uniffi::export]
+impl Token {
+    #[uniffi::constructor]
+    fn new() -> Arc<Self> {
+        Arc::new(Self)
+    }
+}
+
+// Display and Debug are written by hand so that they can panic on demand.
+#[derive(uniffi::Error)]
+#[uniffi::export(Debug, Display)]
+pub enum FragileError {
+    Code { code: u8 },
+    Token { token: Arc<Token> },
+    Described { object: Arc<ProcTraitMethods> },
+    // Rust cannot lift a flat error, so this variant can never be formatted there.
+    Wrapped { error: FlatLegacyError },
+}
+
+impl std::fmt::Display for FragileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Code { code: 13 } => panic!("fragile Display"),
+            Self::Code { code } => write!(f, "code {code}"),
+            Self::Token { .. } => write!(f, "token"),
+            Self::Described { object } => write!(f, "described {object}"),
+            Self::Wrapped { error } => write!(f, "wrapped {error}"),
+        }
+    }
+}
+
+impl std::fmt::Debug for FragileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Code { code: 13 } => panic!("fragile Debug"),
+            Self::Code { code } => write!(f, "Code({code})"),
+            Self::Token { .. } => write!(f, "Token"),
+            Self::Described { object } => write!(f, "Described({object:?})"),
+            Self::Wrapped { error } => write!(f, "Wrapped({error:?})"),
+        }
+    }
+}
+
+impl std::error::Error for FragileError {}
+
+#[uniffi::export]
+pub fn fail_with_fragile(code: u8) -> Result<(), FragileError> {
+    Err(FragileError::Code { code })
+}

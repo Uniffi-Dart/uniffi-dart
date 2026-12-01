@@ -203,4 +203,6 @@ pub fn take_pure_callback(consumer: Box<dyn PureConsumer>, small: u8) -> u8 {
 pub enum FormatError {
     #[error("format context: {message}")]
     Detail { message: String },
+    #[error("holder {small}")]
+    Holder { object: Arc<Tracked>, small: u8 },
 }

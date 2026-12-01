@@ -69,4 +69,53 @@ void main() {
     final error = thrown<LocalMessageException>(failWithLocalMessage);
     expect(error.toString(), 'DetailLocalMessageException(8)');
   });
+  test('formatting reaches Rust while the error can be lowered', () {
+    final error = thrown<FragileException>(() => failWithFragile(code: 7));
+    expect(error.toString(), 'code 7');
+    expect(error.debugString(), 'Code(7)');
+  });
+  test('formatting falls back when a field is out of range', () {
+    final error = CodeFragileException(300);
+    expect(error.toString(), 'CodeFragileException(300)');
+    expect('$error', 'CodeFragileException(300)');
+    expect(error.debugString(), 'CodeFragileException(300)');
+  });
+  test('formatting falls back when Rust panics', () {
+    final error = thrown<FragileException>(() => failWithFragile(code: 13));
+    expect(error.toString(), 'CodeFragileException(13)');
+    expect(error.debugString(), 'CodeFragileException(13)');
+  });
+  test('formatting falls back when an object field is disposed', () {
+    final token = Token();
+    final error = TokenFragileException(token);
+    expect(error.toString(), 'token');
+    expect(error.debugString(), 'Token');
+    token.dispose();
+    expect(error.toString(), "TokenFragileException(Instance of 'Token')");
+    expect(error.debugString(), "TokenFragileException(Instance of 'Token')");
+  });
+  test('formatting falls back when a field cannot be lifted by Rust', () {
+    final error = WrappedFragileException(FlatLegacyException.missing);
+    expect(
+      error.toString(),
+      'WrappedFragileException(FlatLegacyException.missing)',
+    );
+    expect(
+      error.debugString(),
+      'WrappedFragileException(FlatLegacyException.missing)',
+    );
+  });
+  test('formatting survives a field whose own toString throws', () {
+    final object = ProcTraitMethods(val: 'yo');
+    final error = DescribedFragileException(object);
+    expect(error.toString(), 'described ProcTraitMethods(yo)');
+    expect(
+      error.debugString(),
+      'Described(ProcTraitMethods { val: "yo" })',
+    );
+    object.dispose();
+    expect(() => object.toString(), throwsStateError);
+    expect(error.toString(), 'DescribedFragileException');
+    expect(error.debugString(), 'DescribedFragileException');
+  });
 }
