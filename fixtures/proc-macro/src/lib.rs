@@ -1,6 +1,14 @@
+// uniffi_macros names its own vtable parameters without hygiene, so a callback
+// parameter named `uniffi_handle` duplicates one
+// (https://github.com/mozilla/uniffi-rs/issues/3094). The name stays because
+// the callback naming regression needs it.
+// `unknown_lints`: `duplicate_parameter_names` does not exist before Rust 1.102.
+#![allow(unknown_lints, duplicate_parameter_names)]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod call_status;
 mod callback_interface;
 pub use callback_interface::{OtherCallbackInterface, TestCallbackInterface};
 
@@ -200,3 +208,25 @@ pub fn callback_get_other_multiply(
 }
 
 uniffi::include_scaffolding!("api");
+
+#[uniffi::export(callback_interface)]
+pub trait CollidingCallbackNames: Send + Sync {
+    #[allow(clippy::too_many_arguments)]
+    fn sum(
+        &self,
+        a: i32,
+        arg0: i32,
+        out_return: i32,
+        uniffi_handle: i32,
+        obj: i32,
+        result: i32,
+        state: i32,
+        handle: i32,
+        callback: i32,
+    ) -> i32;
+}
+
+#[uniffi::export]
+pub fn check_callback_names(callback: Box<dyn CollidingCallbackNames>) -> i32 {
+    callback.sum(1, 2, 3, 4, 5, 6, 7, 8, 9)
+}
