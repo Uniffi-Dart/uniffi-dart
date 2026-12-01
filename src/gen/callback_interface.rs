@@ -211,6 +211,9 @@ fn generate_callback_methods_definitions(
         })
         .collect::<Vec<_>>();
 
+    // A result is declared in its stored form (BigInt for u64), not the
+    // int-or-BigInt input form, so implementers keep static type checking.
+    // Lowering still range-checks the value before it reaches Rust.
     let ret_type = if method.is_async() {
         if let Some(ret) = method.return_type() {
             let rendered = ret.as_renderable().render_type(ret, type_helper);
@@ -373,6 +376,9 @@ pub fn generate_callback_functions(
                 type_helper.include_once_check(&ret.as_codetype().canonical_name(), ret);
             }
 
+            // u64 results are range-checked by this lowering. It runs before
+            // completion is claimed, so a rejected value reaches the catch below
+            // and the future still completes with an error.
             let success_return = if let Some(ret) = m.return_type() {
                 let converter = ret.as_codetype().ffi_converter_name();
                 quote!(resultStruct.returnValue = $(&converter).lower(result);)
