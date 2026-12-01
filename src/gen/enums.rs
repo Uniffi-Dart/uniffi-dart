@@ -56,6 +56,63 @@ impl Renderable for EnumCodeType {
 pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::Tokens {
     let dart_cls_name = &DartCodeOracle::class_name(obj.name());
     let ffi_converter_name = &obj.as_codetype().ffi_converter_name();
+    // Flat errors are return-only in UniFFI and cannot reliably be lifted
+    // back into Rust for trait calls. Keep their existing representation.
+    let is_error = type_helper.get_ci().is_name_used_as_error(obj.name());
+    let traits = obj.uniffi_trait_methods();
+    let has_display = is_error && !obj.is_flat() && traits.display_fmt.is_some();
+    // Formatting an error must not throw: `toString` runs while another failure
+    // is being reported. Each Rust-backed formatter falls back to the variant's
+    // local representation when the error cannot be lowered or the call fails.
+    let has_local_string =
+        is_error && !obj.is_flat() && (traits.display_fmt.is_some() || traits.debug_fmt.is_some());
+    let mut trait_methods = quote!();
+    if is_error && !obj.is_flat() {
+        let field_names: std::collections::HashSet<_> = obj
+            .variants()
+            .iter()
+            .flat_map(|variant| variant.fields().iter())
+            .map(|field| DartCodeOracle::var_name(field.name()))
+            .collect();
+        let mut debug_name = "debugString".to_owned();
+        let mut suffix = 0;
+        while field_names.contains(&debug_name) {
+            suffix += 1;
+            debug_name = format!("debugString{suffix}");
+        }
+        for (name, method) in
+            [("toString", traits.display_fmt), (debug_name.as_str(), traits.debug_fmt)]
+        {
+            if let Some(method) = method {
+                let ffi_name = method.ffi_func().name();
+                trait_methods.append(quote! {
+                    $(if name == "toString" => @override)
+                    String $name() {
+                        try {
+                            final buffer = rustCall((status) => uniffiWithArguments((arguments) {
+                                final input = $ffi_converter_name.lower(this);
+                                return arguments.call(() => $ffi_name(input, status));
+                            }, status));
+                            try {
+                                return utf8.decoder.convert(buffer.asUint8List());
+                            } finally {
+                                buffer.free();
+                            }
+                        } catch (_) {
+                            return _uniffiLocalString();
+                        }
+                    }
+                });
+            }
+        }
+        if has_local_string {
+            // Variants override this; the default covers subclasses declared
+            // outside the generated library.
+            trait_methods.append(quote! {
+                String _uniffiLocalString() => $(format!("\"{dart_cls_name}\""));
+            });
+        }
+    }
     if obj.is_flat() {
         let is_error_enum = type_helper.get_ci().is_name_used_as_error(obj.name());
         let implements_exception =
@@ -84,6 +141,7 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
                 $(for variant in obj.variants() =>
                 $(DartCodeOracle::enum_variant_name(variant.name())),)
                 ;
+                $trait_methods
             }
 
             class $ffi_converter_name {
@@ -236,36 +294,54 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
                 )
             }).collect();
 
+            // The local representation of an error variant: `Variant(fields)`.
+            let variant_name_string = format!("\"{variant_dart_cls_name}\"");
+            let local_string = if variant_obj.has_fields() {
+                let field_interpolations = variant_obj
+                    .fields()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, field)| format!("${}", field_name(field, i)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("\"{variant_dart_cls_name}({field_interpolations})\"")
+            } else {
+                variant_name_string.clone()
+            };
+
             // Generate simple toString() method for error enum variants
-            let to_string_method: dart::Tokens =
-                if type_helper.get_ci().is_name_used_as_error(obj.name()) {
-                    if variant_obj.has_fields() {
-                        let field_interpolations = variant_obj
-                            .fields()
-                            .iter()
-                            .enumerate()
-                            .map(|(i, field)| format!("${}", field_name(field, i)))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        let to_string_with_fields =
-                            format!("\"{variant_dart_cls_name}({field_interpolations})\"");
-                        quote!(
-                            @override
-                            String toString() {
-                                return $(&to_string_with_fields);
-                            }
-                        )
-                    } else {
-                        quote!(
-                            @override
-                            String toString() {
-                                return $(format!("\"{}\"", variant_dart_cls_name));
-                            }
-                        )
+            let to_string_method: dart::Tokens = if is_error && !has_display {
+                quote!(
+                    @override
+                    String toString() {
+                        return $(&local_string);
                     }
-                } else {
-                    quote!()
-                };
+                )
+            } else {
+                quote!()
+            };
+
+            // A field's own toString can throw too (a disposed object that
+            // exports Display), so the fallback ends at the bare variant name.
+            let local_string_method: dart::Tokens = if !has_local_string {
+                quote!()
+            } else if variant_obj.has_fields() {
+                quote!(
+                    @override
+                    String _uniffiLocalString() {
+                        try {
+                            return $(&local_string);
+                        } catch (_) {
+                            return $(&variant_name_string);
+                        }
+                    }
+                )
+            } else {
+                quote!(
+                    @override
+                    String _uniffiLocalString() => $(&variant_name_string);
+                )
+            };
 
             variants.push(quote!{
                 class $variant_dart_cls_name extends $dart_cls_name {
@@ -309,6 +385,8 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
                     }
 
                     $to_string_method
+
+                    $local_string_method
                 }
             });
         }
@@ -340,6 +418,7 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
                 RustBuffer lower();
                 int allocationSize();
                 int write( Uint8List buf);
+                $trait_methods
             }
 
             class $ffi_converter_name {
