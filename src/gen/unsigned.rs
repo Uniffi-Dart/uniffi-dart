@@ -56,12 +56,36 @@ pub(crate) fn normalize(ty: &Type, value: dart::Tokens) -> dart::Tokens {
 
 /// `lower` and `write` validate a bare u64 themselves, so they stay safe entry
 /// points for nested converters. Only containers need the walk first, because
-/// their converters are typed on the stored `BigInt` form.
+/// their converters are typed on the stored `BigInt` form. A collection that is
+/// already in that form is lowered as it is: its converter validates each u64
+/// while writing, so the copy would only repeat that check.
 pub(crate) fn normalize_for_lower(ty: &Type, value: dart::Tokens) -> dart::Tokens {
-    if matches!(ty, Type::UInt64) {
-        value
+    if is_bare_u64(ty) || !accepts_u64(ty) {
+        return value;
+    }
+    let normalized = normalize(ty, value.clone());
+    if has_collection(ty) {
+        // Dart infers the stored type from the converter parameter this feeds.
+        quote!(uniffiReuseStoredU64($value, () => $normalized))
     } else {
-        normalize(ty, value)
+        normalized
+    }
+}
+
+fn is_bare_u64(ty: &Type) -> bool {
+    match ty {
+        Type::UInt64 => true,
+        Type::Custom { builtin, .. } => is_bare_u64(builtin),
+        _ => false,
+    }
+}
+
+fn has_collection(ty: &Type) -> bool {
+    match ty {
+        Type::Sequence { .. } | Type::Map { .. } => true,
+        Type::Optional { inner_type } => has_collection(inner_type),
+        Type::Custom { builtin, .. } => has_collection(builtin),
+        _ => false,
     }
 }
 

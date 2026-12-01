@@ -376,13 +376,12 @@ pub fn generate_callback_functions(
                 type_helper.include_once_check(&ret.as_codetype().canonical_name(), ret);
             }
 
-            // Flexible u64 results are validated by this lowering. It runs before
+            // u64 results are range-checked by this lowering. It runs before
             // completion is claimed, so a rejected value reaches the catch below
             // and the future still completes with an error.
             let success_return = if let Some(ret) = m.return_type() {
                 let converter = ret.as_codetype().ffi_converter_name();
-                let value = super::unsigned::normalize_for_lower(ret, quote!(result));
-                quote!(resultStruct.returnValue = $(&converter).lower($value);)
+                quote!(resultStruct.returnValue = $(&converter).lower(result);)
             } else {
                 quote!()
             };

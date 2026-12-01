@@ -23,6 +23,15 @@ void rejects<T extends Object>(void Function() action) {
   throw StateError('Expected $T');
 }
 
+// A returned value, or the type and text of the error thrown instead.
+String outcome(Object? Function() action) {
+  try {
+    return 'value ${action()}';
+  } catch (error) {
+    return '${error.runtimeType} $error';
+  }
+}
+
 class SyncU64 implements U64Callback {
   final BigInt Function(BigInt) body;
   SyncU64(this.body);
@@ -106,6 +115,144 @@ final Map<String, FutureOr<void> Function()> u64Cases = {
       rejects<ArgumentError>(() => observedU64(v: value));
     }
     equal(u64Calls(), before);
+  },
+  'lower and lift match the BigInt reference at the boundaries': () {
+    // The conversions the fast paths replace.
+    int referenceLower(Object value) =>
+        FfiConverterUInt64.normalize(value).toSigned(64).toInt();
+    BigInt referenceLift(int bits) => BigInt.from(bits).toUnsigned(64);
+    const intMin = -9223372036854775808;
+    final two63 = BigInt.one << 63;
+    final two64 = BigInt.one << 64;
+    // Accepted inputs and the signed bit pattern that crosses the FFI.
+    final accepted = <Object, int>{
+      0: 0,
+      1: 1,
+      9223372036854775807: 9223372036854775807,
+      BigInt.zero: 0,
+      BigInt.one: 1,
+      intMax: 9223372036854775807,
+      two63: intMin,
+      two63 + BigInt.one: intMin + 1,
+      u64Max - BigInt.one: -2,
+      u64Max: -1,
+    };
+    for (final entry in accepted.entries) {
+      final input = entry.key;
+      final unsigned = input is int ? BigInt.from(input) : input as BigInt;
+      equal(FfiConverterUInt64.lower(input), entry.value);
+      equal(FfiConverterUInt64.lower(input), referenceLower(input));
+      equal(FfiConverterUInt64.lift(entry.value), unsigned);
+      equal(FfiConverterUInt64.lift(entry.value), referenceLift(entry.value));
+      final bytes = Uint8List(8);
+      equal(FfiConverterUInt64.write(input, bytes), 8);
+      equal(ByteData.sublistView(bytes).getUint64(0), entry.value);
+      equal(FfiConverterUInt64.read(bytes).value, unsigned);
+      equal(takeU64(v: input), unsigned);
+    }
+    for (final bits in [0, 1, 2, 1 << 62, 9223372036854775807]) {
+      equal(FfiConverterUInt64.lift(bits), referenceLift(bits));
+      equal(FfiConverterUInt64.lift(-bits), referenceLift(-bits));
+      equal(
+        FfiConverterUInt64.lift(intMin + bits),
+        referenceLift(intMin + bits),
+      );
+    }
+    final outOfRange = <Object>[
+      -1,
+      -2,
+      intMin,
+      -BigInt.one,
+      -two63,
+      -two63 - BigInt.one,
+      two64,
+      two64 + BigInt.one,
+      BigInt.one << 100,
+      -(BigInt.one << 100),
+    ];
+    final notIntegers = <Object>[
+      1.0,
+      0.5,
+      double.nan,
+      double.infinity,
+      '42',
+      true,
+      [1],
+      Object(),
+    ];
+    for (final input in [...outOfRange, ...notIntegers]) {
+      final expected = outcome(() => referenceLower(input));
+      equal(outcome(() => FfiConverterUInt64.lower(input)), expected);
+      equal(
+        outcome(() => FfiConverterUInt64.write(input, Uint8List(8))),
+        expected,
+      );
+      equal(outcome(() => takeU64(v: input)), expected);
+    }
+    for (final input in outOfRange) {
+      rejects<RangeError>(() => FfiConverterUInt64.lower(input));
+    }
+    for (final input in notIntegers) {
+      rejects<ArgumentError>(() => FfiConverterUInt64.lower(input));
+    }
+  },
+  'stored-form collections skip the copy and are still validated': () {
+    final List<BigInt?> typedList = [BigInt.one, null, u64Max];
+    final mixedList = <Object?>[1, null, u64Max];
+    equal('${sequenceU64(v: typedList)}', '${sequenceU64(v: mixedList)}');
+    final Map<BigInt, List<BigInt?>> typedMap = {
+      BigInt.one: [BigInt.two, null],
+      u64Max: [u64Max],
+    };
+    final mixedMap = <Object, List<Object?>>{
+      1: [2, null],
+      u64Max: [u64Max],
+    };
+    for (final map in [mapU64(v: typedMap), mapU64(v: mixedMap)]) {
+      equal(map.length, 2);
+      equal('${map[BigInt.one]}', '[2, null]');
+      equal('${map[u64Max]}', '[$u64Max]');
+    }
+    // A stored-form value is validated while it is written, with the same
+    // error as the mixed form that is validated while it is copied.
+    for (final invalid in [-BigInt.one, u64Max + BigInt.one]) {
+      final typed = outcome(
+        () => sequenceU64(v: <BigInt?>[BigInt.one, invalid]),
+      );
+      equal(typed, outcome(() => sequenceU64(v: <Object?>[1, invalid])));
+      equal(
+        typed,
+        'RangeError RangeError: Value out of range for u64: $invalid',
+      );
+      equal(
+        outcome(() => mapU64(v: <BigInt, List<BigInt?>>{invalid: []})),
+        typed,
+      );
+      equal(
+        outcome(
+          () => mapU64(
+            v: <BigInt, List<BigInt?>>{
+              BigInt.one: [invalid],
+            },
+          ),
+        ),
+        typed,
+      );
+      equal(outcome(() => optionalU64(v: invalid)), typed);
+      equal(outcome(() => aliasU64(v: invalid)), typed);
+      // Constructors keep validating immediately.
+      rejects<RangeError>(
+        () => U64Record(value: 0, alias: 0, values: <BigInt?>[invalid]),
+      );
+    }
+    equal(aliasU64(v: 9223372036854775807), intMax);
+    rejects<RangeError>(() => aliasU64(v: -1));
+    rejects<ArgumentError>(() => aliasU64(v: '42'));
+    // Constructors also keep copying, so a stored field cannot change later.
+    final values = <BigInt?>[BigInt.one];
+    final record = U64Record(value: 0, alias: 0, values: values);
+    values[0] = -BigInt.one;
+    equal(record.values.single, BigInt.one);
   },
   'checked int conversion cannot clamp': () {
     equal(BigInt.from(42).toIntChecked(), 42);

@@ -24,7 +24,9 @@ Keep the bundle together when running it on another machine with the same OS and
 architecture. `dart compile exe` alone does not bundle the native asset.
 
 The cases include scalar boundaries, 1,000 deterministic values, byte offsets,
-range/type rejection before a Rust function is entered, checked int conversion,
+range/type rejection before a Rust function is entered, agreement of the
+converter's int and BigInt fast paths with the plain BigInt conversion at every
+boundary, collections passed in stored form, checked int conversion,
 unchanged smaller integer types, defaults, nullable values, nested lists/maps,
 record and enum construction, custom aliases, objects, synchronous and async
 callbacks, and out-of-range callback results. The standalone runner uses explicit

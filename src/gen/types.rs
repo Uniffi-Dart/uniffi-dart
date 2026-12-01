@@ -275,6 +275,11 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
             }
         }
 
+        // Lower a collection that already has its stored u64 type without
+        // copying it. Its converter still validates every element it writes.
+        T uniffiReuseStoredU64<T>(Object? value, T Function() normalize) =>
+            value is T ? value : normalize();
+
         // Preserve entries when int and BigInt inputs normalize to the same key.
         Map<K, V> uniffiNormalizeU64Map<IK, IV, K, V>(
             Map<IK, IV> input, K Function(IK) normalizeKey, V Function(IV) normalizeValue,

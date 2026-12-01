@@ -186,6 +186,8 @@ impl Renderable for UInt64CodeType {
             }
 
             class FfiConverterUInt64 {
+                static final uniffiCore.BigInt _two64 = uniffiCore.BigInt.one << 64;
+
                 // Accept an int or BigInt in 0..2^64-1. Negative int bit patterns
                 // are reserved for the FFI boundary, never public inputs.
                 static uniffiCore.BigInt normalize(uniffiCore.Object value) {
@@ -205,13 +207,36 @@ impl Renderable for UInt64CodeType {
                     return unsigned;
                 }
 
-                static uniffiCore.BigInt lift(int value) => uniffiCore.BigInt.from(value).toUnsigned(64);
+                // Same result as BigInt.from(value).toUnsigned(64), without the mask.
+                static uniffiCore.BigInt lift(int value) => value >= 0
+                    ? uniffiCore.BigInt.from(value)
+                    : uniffiCore.BigInt.from(value) + _two64;
 
                 static LiftRetVal<uniffiCore.BigInt> read(Uint8List buf) {
                     return LiftRetVal(lift(buf.buffer.asByteData(buf.offsetInBytes).getUint64(0)), 8);
                 }
 
-                static int lower(uniffiCore.Object value) => normalize(value).toSigned(64).toInt();
+                // Same result and errors as normalize(value).toSigned(64).toInt(),
+                // without allocating for an int or a BigInt that fits one.
+                static int lower(uniffiCore.Object value) {
+                    if (value is int) {
+                        if (value < 0) {
+                            throw RangeError("Value out of range for u64: " + value.toString());
+                        }
+                        return value;
+                    }
+                    if (value is uniffiCore.BigInt) {
+                        if (value.isValidInt) {
+                            if (!value.isNegative) {
+                                return value.toInt();
+                            }
+                        } else if (!value.isNegative && value.bitLength <= 64) {
+                            return (value - _two64).toInt();
+                        }
+                        throw RangeError("Value out of range for u64: " + value.toString());
+                    }
+                    return normalize(value).toSigned(64).toInt();
+                }
 
                 static int allocationSize([uniffiCore.Object value = 0]) => 8;
 
