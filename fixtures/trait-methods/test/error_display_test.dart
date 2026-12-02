@@ -18,10 +18,11 @@ void main() {
     expect(error.debugString1, 'second');
     expect(error.debugString2(), contains('debug_string: "first"'));
   });
-  test('return-only flat errors are not lifted back into Rust', () {
+  test('flat errors carry the Display message Rust sends with them', () {
     final error = thrown<FlatLegacyException>(failWithFlatLegacy);
-    expect(error, FlatLegacyException.missing);
-    expect(error.toString(), 'FlatLegacyException.missing');
+    expect(error, isA<MissingFlatLegacyException>());
+    expect(error.message, 'flat errors are return-only');
+    expect(error.toString(), 'flat errors are return-only');
   });
   test('Rust Display for a unit variant in a data-carrying error', () {
     final error = thrown<MessageException>(
@@ -95,15 +96,9 @@ void main() {
     expect(error.debugString(), "TokenFragileException(Instance of 'Token')");
   });
   test('formatting falls back when a field cannot be lifted by Rust', () {
-    final error = WrappedFragileException(FlatLegacyException.missing);
-    expect(
-      error.toString(),
-      'WrappedFragileException(FlatLegacyException.missing)',
-    );
-    expect(
-      error.debugString(),
-      'WrappedFragileException(FlatLegacyException.missing)',
-    );
+    final error = WrappedFragileException(MissingFlatLegacyException('lost'));
+    expect(error.toString(), 'WrappedFragileException(lost)');
+    expect(error.debugString(), 'WrappedFragileException(lost)');
   });
   test('formatting survives a field whose own toString throws', () {
     final object = ProcTraitMethods(val: 'yo');
