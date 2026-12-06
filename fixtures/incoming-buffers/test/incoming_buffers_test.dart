@@ -9,19 +9,19 @@ import '../incoming_buffers.dart';
 class Consumer implements BufferConsumer {
   List<Uint8List> saved = [];
   @override
-  int consume(Uint8List first, Uint8List second) {
+  BigInt consume(Uint8List first, Uint8List second) {
     saved = [first, second];
-    return first.length + second.length;
+    return BigInt.from(first.length + second.length);
   }
 }
 
 class AsyncConsumer implements AsyncBufferConsumer {
   List<Uint8List> saved = [];
   @override
-  Future<int> consume(Uint8List first, Uint8List second) async {
+  Future<BigInt> consume(Uint8List first, Uint8List second) async {
     await Future<void>.delayed(Duration.zero);
     saved = [first, second];
-    return first.length + second.length;
+    return BigInt.from(first.length + second.length);
   }
 }
 
@@ -196,7 +196,7 @@ void main() {
     sendBuffers(consumer: consumer);
     final before = liveBytes();
     for (var i = 0; i < 20; i++) {
-      expect(sendBuffers(consumer: consumer), 96);
+      expect(sendBuffers(consumer: consumer), BigInt.from(96));
     }
     expect(liveBytes(), before);
     expect(consumer.saved, [List.filled(64, 4), List.filled(32, 5)]);
@@ -209,7 +209,7 @@ void main() {
       await sendBuffersAsync(consumer: consumer);
       final before = liveBytes();
       for (var i = 0; i < 20; i++) {
-        expect(await sendBuffersAsync(consumer: consumer), 96);
+        expect(await sendBuffersAsync(consumer: consumer), BigInt.from(96));
       }
       expect(liveBytes(), before);
       expect(consumer.saved, [List.filled(64, 4), List.filled(32, 5)]);

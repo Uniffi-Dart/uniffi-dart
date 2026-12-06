@@ -280,6 +280,7 @@ impl DartCodeOracle {
     }
 
     pub fn type_lower_fn(ty: &Type, inner: dart::Tokens) -> dart::Tokens {
+        let inner = super::unsigned::normalize_for_lower(ty, inner);
         match ty {
             Type::Int8
             | Type::Int16
@@ -330,11 +331,11 @@ impl DartCodeOracle {
                 Type::UInt8
                 | Type::UInt16
                 | Type::UInt32
-                | Type::UInt64
                 | Type::Int8
                 | Type::Int16
                 | Type::Int32
                 | Type::Int64 => quote!(int),
+                Type::UInt64 => quote!(uniffiCore.BigInt),
                 Type::Float32 | Type::Float64 => quote!(double),
                 Type::Boolean => quote!(bool),
                 Type::Bytes => quote!(Uint8List),
@@ -404,6 +405,9 @@ impl DartCodeOracle {
         call_status: &str,
     ) -> dart::Tokens {
         match ret_type {
+            Type::Custom { builtin, .. } => {
+                Self::callback_return_handling(builtin, method_name, args)
+            }
             Type::Boolean => {
                 // For boolean return values
                 quote!(
