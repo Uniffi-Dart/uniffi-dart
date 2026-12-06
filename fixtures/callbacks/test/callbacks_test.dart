@@ -10,7 +10,7 @@ class DartGetters extends ForeignGetters {
   String getString(String v, bool arg2) {
     if (v == 'BadArgument') {
       // Throw a UniFFI-generated exception type corresponding to BadArgument
-      throw SimpleException.badArgument;
+      throw BadArgumentSimpleException('bad argument');
     }
     if (v == 'UnexpectedError') {
       throw StateError('unexpected value');
@@ -35,7 +35,7 @@ class DartGetters extends ForeignGetters {
   @override
   void getNothing(String v) {
     if (v == 'BadArgument') {
-      throw SimpleException.badArgument;
+      throw BadArgumentSimpleException('bad argument');
     }
     if (v == 'UnexpectedError') {
       throw StateError('unexpected value');
@@ -71,6 +71,18 @@ class FailingGetter extends DartGetters {
     throw ThrowingFormatter();
   }
 }
+
+// Flat errors carry the Rust `Display` output as their message.
+final isBadArgument = isA<BadArgumentSimpleException>().having(
+  (e) => e.message,
+  'message',
+  'BadArgument',
+);
+final isUnexpectedError = isA<UnexpectedExceptionSimpleException>().having(
+  (e) => e.message,
+  'message',
+  'InternalTelephoneError',
+);
 
 void main() {
   for (final declared in [false, true]) {
@@ -243,7 +255,7 @@ void main() {
         v: "BadArgument",
         arg2: true,
       ),
-      throwsA(SimpleException.badArgument),
+      throwsA(isBadArgument),
     );
   });
 
@@ -254,7 +266,7 @@ void main() {
         v: "UnexpectedError",
         arg2: false,
       ),
-      throwsA(SimpleException.unexpectedError),
+      throwsA(isUnexpectedError),
     );
   });
 
@@ -287,14 +299,14 @@ void main() {
   test('getNothing preserves expected SimpleException.BadArgument', () {
     expect(
       () => rustGetters.getNothing(callback: callback, v: "BadArgument"),
-      throwsA(SimpleException.badArgument),
+      throwsA(isBadArgument),
     );
   });
 
   test('getNothing maps unexpected callback exception through SimpleError', () {
     expect(
       () => rustGetters.getNothing(callback: callback, v: "UnexpectedError"),
-      throwsA(SimpleException.unexpectedError),
+      throwsA(isUnexpectedError),
     );
   });
 

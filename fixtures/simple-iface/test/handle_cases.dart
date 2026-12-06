@@ -31,7 +31,11 @@ Future<void> runHandleCases() async {
     try {
       object.fail();
     } on bindings.ProbeException catch (error) {
-      check(error == bindings.ProbeException.failed, 'declared error value');
+      check(error is bindings.FailedProbeException, 'declared error variant');
+      check(
+        error.message == 'expected handle ABI probe error',
+        'declared error message',
+      );
       caught = true;
     }
     check(caught, 'typed error must be delivered');
