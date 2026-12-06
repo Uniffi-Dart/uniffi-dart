@@ -28,8 +28,36 @@ void main() {
     final buffer = toRustBuffer(input);
     try {
       expect(tracker.calloc.live, isEmpty);
+      expect(input, [1, 2, 3], reason: "the caller's list is left alone");
       input[0] = 99;
       expect(buffer.asUint8List(), [1, 2, 3]);
+    } finally {
+      buffer.free();
+    }
+    expect(tracker.calloc.live, isEmpty);
+  });
+
+  test('scratch is zeroed before it goes back to the native heap', () {
+    // Arguments are often secrets (passwords, keys); the native copy must not
+    // be returned to the C heap with them still in it.
+    final secret = List.generate(29, (i) => 0xA0 + i);
+    final text = 'correct horse battery staple';
+    expect(ownedLen(value: Uint8List.fromList(secret)), secret.length);
+    expect(optionalLen(value: text), text.length);
+    expect(tracker.calloc.live, isEmpty);
+    expect(tracker.calloc.freed, isNotEmpty);
+    for (final block in tracker.calloc.freed) {
+      expect(_contains(block, secret), isFalse);
+      expect(_contains(block, text.codeUnits), isFalse);
+    }
+  });
+
+  test('lowered serializations are zeroed after the copy', () {
+    final scratch = Uint8List.fromList([7, 8, 9]);
+    final buffer = toRustBufferAndWipe(scratch);
+    try {
+      expect(scratch, [0, 0, 0]);
+      expect(buffer.asUint8List(), [7, 8, 9]);
     } finally {
       buffer.free();
     }
@@ -63,4 +91,15 @@ void main() {
     expect(() => optionalSmall(value: 256), throwsArgumentError);
     expect(tracker.calloc.live, isEmpty);
   });
+}
+
+bool _contains(List<int> haystack, List<int> needle) {
+  for (var i = 0; i + needle.length <= haystack.length; i++) {
+    var j = 0;
+    while (j < needle.length && haystack[i + j] == needle[j]) {
+      j++;
+    }
+    if (j == needle.length) return true;
+  }
+  return false;
 }

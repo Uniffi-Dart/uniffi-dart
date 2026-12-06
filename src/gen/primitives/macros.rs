@@ -49,7 +49,7 @@ macro_rules! impl_renderable_for_primitive {
                         static RustBuffer lower($type_signature value) {
                             final buf = Uint8List(allocationSize(value));
                             write(value, buf);
-                            return toRustBuffer(buf);
+                            return toRustBufferAndWipe(buf);
                         }
 
                         static int allocationSize([$type_signature? value]) {

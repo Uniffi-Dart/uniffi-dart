@@ -109,7 +109,7 @@ pub fn generate_record(obj: &Record, type_helper: &dyn TypeHelperRenderer) -> da
                 final total_length = $(for f in obj.fields() => $(f.as_type().as_codetype().ffi_converter_name()).allocationSize(value.$(DartCodeOracle::var_name(f.name()))) + ) 0;
                 final buf = Uint8List(total_length);
                 write(value, buf);
-                return toRustBuffer(buf);
+                return toRustBufferAndWipe(buf);
             }
 
             static int write( $cls_name value, Uint8List buf) {

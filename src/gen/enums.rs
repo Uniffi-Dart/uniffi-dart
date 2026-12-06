@@ -290,7 +290,7 @@ pub fn generate_enum(obj: &Enum, type_helper: &dyn TypeHelperRenderer) -> dart::
                     RustBuffer lower() {
                         final buf = Uint8List(allocationSize());
                         write(buf);
-                        return toRustBuffer(buf);
+                        return toRustBufferAndWipe(buf);
                     }
 
                     @override

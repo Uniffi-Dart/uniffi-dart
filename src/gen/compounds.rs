@@ -127,7 +127,7 @@ macro_rules! impl_renderable_for_compound {
 
                                 final buf = Uint8List(length);
                                 $cl_name.write(value, buf);
-                                return toRustBuffer(buf);
+                                return toRustBufferAndWipe(buf);
                             }
 
                             static int write( $type_label value, Uint8List buf) {
@@ -222,7 +222,7 @@ macro_rules! impl_renderable_for_compound {
                             static RustBuffer lower( $type_label value) {
                                 final buf = Uint8List(allocationSize(value));
                                 write(value, buf);
-                                return toRustBuffer(buf);
+                                return toRustBufferAndWipe(buf);
                             }
                         }
                     }
@@ -336,7 +336,7 @@ impl Renderable for MapCodeType {
                 static RustBuffer lower(Map<$key_type_label, $val_type_label> value) {
                     final buf = Uint8List(allocationSize(value));
                     write(value, buf);
-                    return toRustBuffer(buf);
+                    return toRustBufferAndWipe(buf);
                 }
             }
         }
