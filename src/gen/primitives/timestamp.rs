@@ -20,7 +20,7 @@ impl Renderable for TimestampCodeType {
                 static RustBuffer lower(DateTime value) {
                     final buf = Uint8List(12);
                     write(value, buf);
-                    return toRustBuffer(buf);
+                    return toRustBufferAndWipe(buf);
                 }
 
                 static LiftRetVal<DateTime> read(Uint8List buf) {

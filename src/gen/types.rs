@@ -544,7 +544,19 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
                         calloc.free(bytes);
                     }
                 } finally {
+                    // Rust has its own copy by now; do not hand the arguments back to the C heap intact.
+                    frameData.asTypedList(length).fillRange(0, length, 0);
                     calloc.free(frameData);
+                }
+            }
+
+            // Like toRustBuffer, then zeroes the scratch list. Only for buffers the generated code owns (a
+            // lowered value's serialization), never a caller's list.
+            RustBuffer toRustBufferAndWipe(Uint8List scratch) {
+                try {
+                    return toRustBuffer(scratch);
+                } finally {
+                    scratch.fillRange(0, scratch.length, 0);
                 }
             }
 

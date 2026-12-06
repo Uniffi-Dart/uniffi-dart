@@ -21,7 +21,7 @@ impl Renderable for StringCodeType {
                 }
 
                 static RustBuffer lower( String value) {
-                    return toRustBuffer(Utf8Encoder().convert(value));
+                    return toRustBufferAndWipe(Utf8Encoder().convert(value));
                 }
 
                 static LiftRetVal<String> read( Uint8List buf) {

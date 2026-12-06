@@ -6,6 +6,9 @@ class TrackingAllocator implements Allocator {
   final live = <int, int>{};
   int? failAfter;
 
+  /// What each freed block held at the moment it was freed.
+  final freed = <List<int>>[];
+
   @override
   Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
     if (failAfter == 0) throw StateError('injected allocation failure');
@@ -17,14 +20,17 @@ class TrackingAllocator implements Allocator {
 
   @override
   void free(Pointer<NativeType> pointer) {
-    if (live.remove(pointer.address) == null) {
+    final byteCount = live.remove(pointer.address);
+    if (byteCount == null) {
       throw StateError('free of untracked pointer');
     }
+    freed.add(List.of(pointer.cast<Uint8>().asTypedList(byteCount)));
     ffi.calloc.free(pointer);
   }
 
   void reset() {
     failAfter = null;
+    freed.clear();
     for (final address in live.keys.toList()) {
       free(Pointer<Void>.fromAddress(address));
     }

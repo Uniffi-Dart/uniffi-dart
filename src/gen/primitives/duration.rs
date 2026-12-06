@@ -23,7 +23,7 @@ impl Renderable for DurationCodeType {
                 static RustBuffer lower( Duration value) {
                     final buf = Uint8List(allocationSize(value));
                     write(value, buf);
-                    return toRustBuffer(buf);
+                    return toRustBufferAndWipe(buf);
                 }
 
                 static LiftRetVal<Duration> read( Uint8List buf) {
