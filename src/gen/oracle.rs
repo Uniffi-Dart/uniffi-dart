@@ -207,6 +207,9 @@ impl DartCodeOracle {
     // }
 
     /// Lower arguments in a transaction, then suspend tracking while Rust owns them.
+    ///
+    /// Every call first runs the component's `ensureInitialized()`, which is
+    /// memoized after the first successful check.
     pub fn scoped_ffi_call(
         ffi_name: &str,
         arguments: &[&Argument],
@@ -239,11 +242,16 @@ impl DartCodeOracle {
         }
         let needs_ownership =
             receiver || arguments.iter().any(|arg| Self::argument_owns_resources(&arg.as_type()));
+        // The contract and checksum checks run before anything is lowered, so a
+        // mismatched library is rejected before it sees a call.
         if !needs_ownership {
-            return quote!(uniffiWithoutArgumentTracking(() => $ffi_name(
-                $(for expression in &lowered => $expression,)
-                $(if let Some(status) = &status => $status)
-            )));
+            return quote!(uniffiWithoutArgumentTracking(() {
+                ensureInitialized();
+                return $ffi_name(
+                    $(for expression in &lowered => $expression,)
+                    $(if let Some(status) = &status => $status)
+                );
+            }));
         }
         let prepared: Vec<_> = lowered
             .into_iter()
@@ -252,6 +260,7 @@ impl DartCodeOracle {
             .collect();
         quote! {
             uniffiWithArguments(($(&scope)) {
+                ensureInitialized();
                 $(for (name, expression) in &prepared => final $name = $expression;)
                 return $(&scope).call(() => $ffi_name(
                     $(for (name, _) in &prepared => $name,)
@@ -685,5 +694,65 @@ impl<T: AsType> AsCodeType for T {
                 Box::new(custom::CustomCodeType::new(name, module_path, builtin))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::gen::{Config, DartWrapper};
+    use uniffi_bindgen::ComponentInterface;
+
+    // Kotlin and Swift check the contract version and API checksums when the
+    // library is loaded. Dart has no load step, so every generated call has to
+    // start with the (memoized) check instead.
+    #[test]
+    fn every_api_call_checks_the_library_first() {
+        let mut ci = ComponentInterface::from_webidl(
+            r#"
+            namespace init_test {
+                u32 add(u32 a, u32 b);
+                string greet(string name);
+                [Async] u32 later();
+            };
+            interface Counter {
+                constructor();
+                [Name=with_start] constructor(u32 start);
+                u32 get();
+                void label(string text);
+                [Async] u32 slow();
+            };
+            "#,
+            "init_test",
+        )
+        .unwrap();
+        ci.derive_ffi_funcs().unwrap();
+        let config = Config::from(&ci);
+        let dart = DartWrapper::new(&ci, &config).generate().to_file_string().unwrap();
+
+        let wrappers = ["uniffiWithoutArgumentTracking(() {", "uniffiWithArguments(("];
+        let mut calls = 0;
+        for prefix in ["_fn_func_", "_fn_method_", "_fn_constructor_"] {
+            for (i, _) in dart.match_indices(&format!("uniffi_init_test{prefix}")) {
+                let before = &dart[..i];
+                // Skip the `@Native` declarations: `external <type> <symbol>(`.
+                let declared = before.trim_end().rsplit_once(char::is_whitespace);
+                if declared.is_some_and(|(head, _)| head.trim_end().ends_with("external")) {
+                    continue;
+                }
+                let start =
+                    wrappers.iter().filter_map(|w| before.rfind(w)).max().unwrap_or_else(|| {
+                        panic!("FFI call outside a call wrapper: {}", &dart[i..])
+                    });
+                let body = &before[start..];
+                let body = &body[body.find('{').unwrap() + 1..];
+                assert!(
+                    body.trim_start().starts_with("ensureInitialized();"),
+                    "FFI call does not check the library first: {body}"
+                );
+                calls += 1;
+            }
+        }
+        assert_eq!(calls, 8, "expected one checked call per function, constructor and method");
+        assert!(dart.contains("if (_uniffiInitialized)"), "ensureInitialized() is not memoized");
     }
 }
