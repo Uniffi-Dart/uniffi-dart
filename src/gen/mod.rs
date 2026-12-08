@@ -237,9 +237,19 @@ impl<'a> DartWrapper<'a> {
                 )
             }
 
+            bool _uniffiInitialized = false;
+
+            // Checks that the native library matches these bindings. Every
+            // generated call runs it first, so calling it is optional; after the
+            // first successful check it returns immediately. A failed check is
+            // repeated on the next call.
             void ensureInitialized() {
+                if (_uniffiInitialized) {
+                    return;
+                }
                 _checkApiVersion();
                 _checkApiChecksums();
+                _uniffiInitialized = true;
             }
 
             // Backwards-compatible entry point used by existing tests

@@ -61,6 +61,7 @@ members = [
     "uniffi_dart_macro",
 
     # Working fixtures - only include fixtures that actually work
+    "fixtures/api-checks",
     "fixtures/arithmetic",
     "fixtures/bytes_types",
     "fixtures/library_config",

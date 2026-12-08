@@ -1,0 +1,6 @@
+// Generates bindings that disagree with the scaffolding built from api.udl:
+// `add` takes an extra argument, so its API checksum differs.
+namespace api_checks {
+    u32 add(u32 a, u32 b, u32 c);
+    u32 calls();
+};

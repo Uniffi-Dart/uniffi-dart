@@ -152,5 +152,13 @@ void main() {
         expect(setContains(set_: set, value: '🌍🌎🌏'), true);
       });
     });
+
+    // Generated calls check the library themselves; an explicit call stays harmless.
+    test('ensureInitialized is optional and idempotent', () {
+      expect(getInt(), 1289);
+      ensureInitialized();
+      ensureInitialized();
+      expect(getInt(), 1289);
+    });
   });
 }
