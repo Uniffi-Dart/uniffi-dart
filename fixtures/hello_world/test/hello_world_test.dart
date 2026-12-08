@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
+
 import '../hello_world.dart';
 
 void main() {
@@ -41,5 +44,17 @@ void main() {
     expect(world.name(), "new name");
     world = world.setName(inp: null);
     expect(world.name(), null);
+  });
+
+  test("RustBuffer.toString shows its fields", () {
+    final buffer = toRustBuffer(Uint8List.fromList([1, 2, 3]));
+    try {
+      expect(
+        buffer.toString(),
+        matches(RegExp(r'^RustBuffer\{capacity: \d+, len: 3, data: Pointer')),
+      );
+    } finally {
+      buffer.free();
+    }
   });
 }
