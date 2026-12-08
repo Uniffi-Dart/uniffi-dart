@@ -225,7 +225,7 @@ impl<'a> DartWrapper<'a> {
                 final bindingsVersion = $(self.ci.uniffi_contract_version());
                 final scaffoldingVersion = $(self.ci.ffi_uniffi_contract_version().name())();
                 if (bindingsVersion != scaffoldingVersion) {
-                  throw UniffiInternalError.panicked("UniFFI contract version mismatch: bindings version $bindingsVersion, scaffolding version $scaffoldingVersion");
+                  throw UniffiInternalError.panicked($[str](UniFFI contract version mismatch: bindings version $bindingsVersion, scaffolding version $scaffoldingVersion));
                 }
             }
 
@@ -477,5 +477,46 @@ pub fn generate_dart_bindings_with_options(
             None,
             options.try_format,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn render_dart(udl: &str) -> String {
+        let mut ci = ComponentInterface::from_webidl(udl, "interpolation_test").unwrap();
+        ci.derive_ffi_funcs().unwrap();
+        let config = Config::from(&ci);
+        let runtime = types::runtime_scaffolding(&ci).to_file_string().unwrap();
+        let component = DartWrapper::new(&ci, &config).generate().to_file_string().unwrap();
+        format!("{runtime}\n{component}")
+    }
+
+    // genco's Dart backend escapes every `$` in a plain string literal, so a
+    // message that means to interpolate has to be built with `$[str](...)`.
+    // An escaped `$` followed by an identifier, `{` or `(` is a hole that
+    // would print as literal text.
+    #[test]
+    fn diagnostic_messages_interpolate_their_values() {
+        let dart = render_dart(
+            r#"
+            namespace interpolation_test {
+                [Async] u32 later();
+            };
+            callback interface Sink { u32 work(); };
+            [Trait] interface Shape { u32 sides(); };
+            "#,
+        );
+        let holes: Vec<String> = dart
+            .match_indices("\\$")
+            .filter_map(|(i, _)| {
+                let rest = &dart[i + 2..];
+                let next = rest.chars().next()?;
+                (matches!(next, '{' | '(' | '_') || next.is_ascii_alphabetic())
+                    .then(|| format!("\\${}", rest.chars().take(40).collect::<String>()))
+            })
+            .collect();
+        assert!(holes.is_empty(), "escaped interpolation in generated Dart:\n{}", holes.join("\n"));
     }
 }

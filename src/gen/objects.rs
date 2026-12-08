@@ -733,14 +733,14 @@ fn generate_trait_object(obj: &Object, type_helper: &dyn TypeHelperRenderer) -> 
                 if (value is $(&impl_name)) {
                     return value.uniffiClonePointer();
                 }
-                throw UnsupportedError("Only Rust-implemented $cls_name values are supported.");
+                throw UnsupportedError($[str](Only Rust-implemented $[const](cls_name) values are supported.));
             }
 
             static int allocationSize($cls_name value) {
                 if (value is $(&impl_name)) {
                     return $(&impl_name).allocationSize(value);
                 }
-                throw UnsupportedError("Only Rust-implemented $cls_name values are supported.");
+                throw UnsupportedError($[str](Only Rust-implemented $[const](cls_name) values are supported.));
             }
 
             static LiftRetVal<$cls_name> read(Uint8List buf) {

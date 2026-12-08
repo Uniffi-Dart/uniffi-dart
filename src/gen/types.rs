@@ -336,7 +336,8 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
                         );
                     });
                 } else {
-                throw UniffiInternalError.panicked("Unexpected RustCallStatus code: ${status.ref.code}");
+                final code = status.ref.code;
+                throw UniffiInternalError.panicked($[str](Unexpected RustCallStatus code: $code));
                 }
             }
 
@@ -525,7 +526,8 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
 
                 @override
                 String toString() {
-                return "RustBuffer{capacity: $capacity, len: $len, data: $data}";
+                // Braces are passed as constants: `$[str]` would read them as a token group.
+                return $[str](RustBuffer$[const]("{")capacity: $capacity, len: $len, data: $data$[const]("}"));
                 }
             }
 
@@ -659,7 +661,7 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
                         if (errorCompleter != null && !errorCompleter.isCompleted) {
                             errorCompleter.completeError(
                                 UniffiInternalError.panicked(
-                                    "Unexpected poll result from Rust future: $pollResult",
+                                    $[str](Unexpected poll result from Rust future: $pollResult),
                                 ),
                             );
                         }

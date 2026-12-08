@@ -87,7 +87,7 @@ pub fn generate_callback_interface(
             quote!(
                 throw UniffiInternalError(
                     UniffiInternalError.unexpectedStaleHandle,
-                    "Rust-owned callback interface handle is not supported for $cls_name",
+                    $[str](Rust-owned callback interface handle is not supported for $[const](cls_name)),
                 );
             )
         });
