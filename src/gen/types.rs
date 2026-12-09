@@ -681,7 +681,7 @@ pub fn runtime_scaffolding(ci: &ComponentInterface) -> dart::Tokens {
                             errorHandler ?? NullRustCallStatusErrorHandler(),
                             status,
                         );
-                        return uniffiLiftOwnedRustBuffer(result, liftFunc);
+                        return await uniffiLiftOwnedRustBuffer(result, liftFunc);
                     } finally {
                         calloc.free(status);
                     }
